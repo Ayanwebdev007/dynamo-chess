@@ -19,11 +19,20 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   final TextEditingController _passController = TextEditingController();
   bool _isLoading = false;
 
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passController.dispose();
+    super.dispose();
+  }
+
   void _handleLogin() {
+    if (_isLoading) return;
     setState(() => _isLoading = true);
     
     Future.delayed(const Duration(milliseconds: 800), () async {
-      if (_emailController.text == _adminEmail && _passController.text == _adminPassword) {
+      if (!mounted) return;
+      if (_emailController.text.trim() == _adminEmail && _passController.text == _adminPassword) {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('isAdminLoggedIn', true);
         
@@ -31,12 +40,11 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
           Navigator.of(context).pushReplacementNamed('/admin');
         }
       } else {
+        if (!mounted) return;
         setState(() => _isLoading = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Invalid Admin Credentials"), backgroundColor: Colors.redAccent),
-          );
-        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Invalid Admin Credentials"), backgroundColor: Colors.redAccent),
+        );
       }
     });
   }

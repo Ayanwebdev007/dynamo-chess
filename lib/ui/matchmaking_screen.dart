@@ -90,6 +90,10 @@ class _MatchmakingScreenState extends State<MatchmakingScreen> {
 
       // Start countdown
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
         if (_timeLeft > 0) {
           setState(() {
             _timeLeft--;

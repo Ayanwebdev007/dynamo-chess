@@ -99,13 +99,14 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => InvitationDialog(
+      builder: (dialogContext) => InvitationDialog(
         fromUserName: invite['fromUserName'],
         timeControl: invite['timeControl'],
         onAccept: () async {
           try {
-            Navigator.pop(context);
+            Navigator.pop(dialogContext);
             final roomId = await _onlineService.acceptInvitation(invite['id']);
+            if (!mounted) return;
             Navigator.push(
               context,
               MaterialPageRoute(
@@ -118,6 +119,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
               ),
             );
           } catch (e) {
+            if (!mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text('Error joining game: $e')),
             );
@@ -125,7 +127,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
         },
         onDecline: () async {
           await _onlineService.declineInvitation(invite['id']);
-          Navigator.pop(context);
+          if (dialogContext.mounted) Navigator.pop(dialogContext);
         },
       ),
     );
@@ -180,73 +182,81 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
             },
           ),
 
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final bool isWide = constraints.maxWidth > 1000;
-              
-              if (isWide) {
-                return _buildDesktopDashboard(constraints);
-              } else {
-                return _buildMobileLayout(constraints);
-              }
-            },
-          ),
-
-          Builder(
-            builder: (context) {
-              final bool isWideScreen = MediaQuery.of(context).size.width > 1000;
-              return Positioned(
-                top: isWideScreen ? 24 : 12,
-                left: isWideScreen ? 24 : 12,
-                right: isWideScreen ? 24 : 12,
-                child: SafeArea(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: SizedBox(
-                      width: math.max(320.0, MediaQuery.of(context).size.width - (isWideScreen ? 48 : 24)),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              _buildProfileAvatar(),
-                              SizedBox(width: isWideScreen ? 8 : 4),
-                              IconButton(
-                                icon: Icon(Icons.help_outline, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
-                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const RulesetScreen())),
-                                tooltip: "How to Play / Rules",
-                              ),
-                              SizedBox(width: isWideScreen ? 4 : 2),
-                              IconButton(
-                                icon: Icon(Icons.storefront, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
-                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const StoreScreen())),
-                                tooltip: "Store",
-                              ),
-                              SizedBox(width: isWideScreen ? 4 : 2),
-                              IconButton(
-                                icon: Icon(Icons.bookmark_outline, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
-                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SavedPositionsScreen())),
-                                tooltip: "Saved Positions",
-                              ),
-                            ],
-                          ),
-                          Row(
-                            children: [
-                              _buildNotificationBell(),
-                              SizedBox(width: isWideScreen ? 8 : 4),
-                              IconButton(
-                                icon: Icon(Icons.settings, color: Colors.white70, size: isWideScreen ? 28 : 24),
-                                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen())),
-                              ),
-                            ],
-                          ),
-                        ],
+          SafeArea(
+            child: Column(
+              children: [
+                Builder(
+                  builder: (context) {
+                    final bool isWideScreen = MediaQuery.of(context).size.width > 1000;
+                    return Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        isWideScreen ? 24 : 12,
+                        isWideScreen ? 24 : 12,
+                        isWideScreen ? 24 : 12,
+                        8,
                       ),
-                    ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                          width: math.max(320.0, MediaQuery.of(context).size.width - (isWideScreen ? 48 : 24)),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  _buildProfileAvatar(),
+                                  SizedBox(width: isWideScreen ? 8 : 4),
+                                  IconButton(
+                                    icon: Icon(Icons.help_outline, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
+                                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const RulesetScreen())),
+                                    tooltip: "How to Play / Rules",
+                                  ),
+                                  SizedBox(width: isWideScreen ? 4 : 2),
+                                  IconButton(
+                                    icon: Icon(Icons.storefront, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
+                                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const StoreScreen())),
+                                    tooltip: "Store",
+                                  ),
+                                  SizedBox(width: isWideScreen ? 4 : 2),
+                                  IconButton(
+                                    icon: Icon(Icons.bookmark_outline, color: const Color(0xFFD4AF37), size: isWideScreen ? 28 : 24),
+                                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SavedPositionsScreen())),
+                                    tooltip: "Saved Positions",
+                                  ),
+                                ],
+                              ),
+                              Row(
+                                children: [
+                                  _buildNotificationBell(),
+                                  SizedBox(width: isWideScreen ? 8 : 4),
+                                  IconButton(
+                                    icon: Icon(Icons.settings, color: Colors.white70, size: isWideScreen ? 28 : 24),
+                                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SettingsScreen())),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final bool isWide = constraints.maxWidth > 1000;
+
+                      if (isWide) {
+                        return _buildDesktopDashboard(constraints);
+                      } else {
+                        return _buildMobileLayout(constraints);
+                      }
+                    },
                   ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
         ],
       );
@@ -263,10 +273,13 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
             // Left: Hero Section
             Expanded(
               flex: 4,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              child: Center(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                   Hero(
                     tag: 'game_logo',
                     child: SizedBox(
@@ -315,6 +328,8 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                   const SizedBox(height: 36),
                   _buildGooglePlayBadge(),
                 ],
+                  ),
+                ),
               ),
             ),
 
@@ -438,7 +453,7 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 450),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
           child: Column(
             children: [
               Hero(
@@ -798,7 +813,9 @@ class _MainMenuScreenState extends State<MainMenuScreen> {
                 radius: 20,
                 backgroundColor: const Color(0xFFD4AF37),
                 child: Text(
-                  _currentUser!.displayName?.substring(0, 1).toUpperCase() ?? "U",
+                  (_currentUser!.displayName?.trim().isNotEmpty ?? false)
+                      ? _currentUser!.displayName!.trim().substring(0, 1).toUpperCase()
+                      : "U",
                   style: GoogleFonts.cinzel(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 18),
                 ),
               )

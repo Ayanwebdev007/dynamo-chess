@@ -192,6 +192,7 @@ class OnlineService {
   Future<void> resignGame(String roomId, PlayerColor resigningPlayer) async {
     final gameRef = _db.child('games').child(roomId);
     String newStatus = resigningPlayer == PlayerColor.white ? 'black_won' : 'white_won';
+    await gameRef.onDisconnect().cancel();
     await gameRef.update({
       'status': newStatus,
       'gameMethod': 'resignation',  // Mark how the game ended
@@ -265,11 +266,16 @@ class OnlineService {
     print('🎮 recordGameResult CALLED: roomId=$roomId, winnerId=$winnerId, result=$result, method=$method');
     try {
       final gameRef = _db.child('games').child(roomId);
+      await gameRef.onDisconnect().cancel();
       final snapshot = await gameRef.get();
       
-      if (!snapshot.exists) return;
+      if (!snapshot.exists || snapshot.value is! Map) return;
       
       final gameData = Map<dynamic, dynamic>.from(snapshot.value as Map);
+      if (gameData['finishedAt'] != null) {
+        print('🎮 recordGameResult SKIPPED (already recorded): roomId=$roomId');
+        return;
+      }
       final whiteId = gameData['whitePlayerId'];
       final blackId = gameData['blackPlayerId'];
       final whiteName = gameData['whitePlayerName'] ?? 'Guest';
@@ -654,6 +660,7 @@ class OnlineService {
       'whitePlayerName': fromUserName,
       'blackPlayerId': '',
       'blackPlayerName': '',
+      'boardState': 'rnbmqkmbnr/pppppppppp/91/91/91/91/91/91/PPPPPPPPPP/RNBMQKMBNR w - -',
       'turn': 'white',
       'status': 'waiting',
       'whiteTime': timeControl,
@@ -729,7 +736,11 @@ class OnlineService {
       });
       
       // Sort by most recent first
-      invitations.sort((a, b) => b['createdAt'].compareTo(a['createdAt']));
+      invitations.sort((a, b) {
+        final bTime = (b['createdAt'] as num?)?.toInt() ?? 0;
+        final aTime = (a['createdAt'] as num?)?.toInt() ?? 0;
+        return bTime.compareTo(aTime);
+      });
       return invitations;
     });
   }
@@ -742,11 +753,19 @@ class OnlineService {
       final inviteRef = _db.child('invitations').child(inviteId);
       final snapshot = await inviteRef.get();
       
-      if (!snapshot.exists) {
+      if (!snapshot.exists || snapshot.value is! Map) {
         throw 'Invitation not found';
       }
       
       final data = Map<dynamic, dynamic>.from(snapshot.value as Map);
+      if ((data['status'] ?? 'pending') != 'pending') {
+        throw 'Invitation is no longer pending';
+      }
+      final expiresAt = (data['expiresAt'] as num?)?.toInt();
+      if (expiresAt != null && DateTime.now().millisecondsSinceEpoch > expiresAt) {
+        await inviteRef.update({'status': 'expired'});
+        throw 'Invitation has expired';
+      }
       final roomId = data['roomId'];
       final currentUserId = FirebaseAuth.instance.currentUser!.uid;
       

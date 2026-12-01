@@ -34,6 +34,12 @@ class _GameReviewScreenState extends State<GameReviewScreen> {
   final ScrollController _scrollController = ScrollController();
 
   @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     // Correct 10x10 starting FEN matching Dynamo Chess piece order:

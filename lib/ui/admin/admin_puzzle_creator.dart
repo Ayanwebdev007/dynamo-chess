@@ -190,19 +190,32 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
 
       final piece = _board.getPiece(pos);
       if (piece != null && piece.color == _currentTurn) {
+        MoveRecord? lastMoveRecord;
+        if (_recordedMoves.isNotEmpty) {
+          lastMoveRecord = MoveRecord(
+            start: _recordedMoves.last.start,
+            end: _recordedMoves.last.end,
+            pieceType: _board.getPiece(_recordedMoves.last.end)?.type ?? PieceType.pawn,
+            isCapture: false,
+          );
+        } else {
+          final prevStart = _parseCoord(_prevStartController.text);
+          final prevEnd = _parseCoord(_prevEndController.text);
+          if (prevStart != null && prevEnd != null) {
+            lastMoveRecord = MoveRecord(
+              start: prevStart,
+              end: prevEnd,
+              pieceType: _board.getPiece(prevEnd)?.type ?? PieceType.pawn,
+              isCapture: false,
+            );
+          }
+        }
         setState(() {
           _selectedPosition = pos;
           _validMoves = RulesEngine.getLegalMoves(
             pos,
             _board,
-            lastMove: _recordedMoves.isNotEmpty
-                ? MoveRecord(
-                    start: _recordedMoves.last.start,
-                    end: _recordedMoves.last.end,
-                    pieceType: _board.getPiece(_recordedMoves.last.end)?.type ?? PieceType.pawn,
-                    isCapture: false,
-                  )
-                : null,
+            lastMove: lastMoveRecord,
           );
         });
       } else {
@@ -428,13 +441,14 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
   }
 
   void _startRecording() {
-    if (!_formKey.currentState!.validate()) return;
+    if (_formKey.currentState != null && !_formKey.currentState!.validate()) return;
     if (_getSetupValidationError() != null) return;
 
     setState(() {
       _initialFen = FenConverter.toFen(_board.grid, _startTurn);
       _currentTurn = _startTurn;
       _step = CreatorStep.recording;
+      _recordingLineIndex = 0;
       _recordedMoves.clear();
       _selectedPosition = null;
       _validMoves = [];
@@ -448,6 +462,7 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
       _board.grid = FenConverter.fromFen(_initialFen);
       _currentTurn = _startTurn;
       _step = CreatorStep.recording;
+      _recordingLineIndex = 0;
       _recordedMoves.clear();
       _selectedPosition = null;
       _validMoves = [];
@@ -516,6 +531,20 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
     final fen = _fenController.text.trim();
     if (fen.isEmpty) return;
     try {
+      final parts = fen.split(RegExp(r'\s+'));
+      final rows = parts[0].split('/');
+      if (rows.length != 10) {
+        throw 'FEN must contain 10 ranks separated by "/"';
+      }
+      if (parts.length > 1 && parts[1] != 'w' && parts[1] != 'b') {
+        throw 'Active turn must be "w" or "b"';
+      }
+      final validChars = RegExp(r'^[rnbqkmpeRNBQKMPE0-9]+$');
+      for (final row in rows) {
+        if (!validChars.hasMatch(row)) {
+          throw 'Invalid character in FEN rank "$row"';
+        }
+      }
       final newGrid = FenConverter.fromFen(fen);
       final turn = FenConverter.getTurn(fen);
       setState(() {
@@ -568,7 +597,30 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
   }
 
   void _savePuzzle() async {
+    final title = _titleController.text.trim();
+    final desc = _descController.text.trim();
     final mainMoves = _mainSolutionMoves.isNotEmpty ? _mainSolutionMoves : _recordedMoves;
+
+    if (title.isEmpty || desc.isEmpty) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Title and description are required."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+    if (_initialFen.isEmpty || mainMoves.isEmpty) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Please record at least one solution move before saving."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
 
     PuzzleMove? prevMove;
     final startPos = _parseCoord(_prevStartController.text);
@@ -934,7 +986,15 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
                                 height: 44,
                                 child: OutlinedButton(
                                   onPressed: _getSetupValidationError() == null
-                                      ? () => setState(() => _step = CreatorStep.review)
+                                      ? () {
+                                          if (_formKey.currentState != null && !_formKey.currentState!.validate()) return;
+                                          setState(() {
+                                            _initialFen = FenConverter.toFen(_board.grid, _startTurn);
+                                            _reviewMoveIndex = 0;
+                                            _step = CreatorStep.review;
+                                            _updateReviewBoard();
+                                          });
+                                        }
                                       : null,
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: Colors.white70,
@@ -1323,11 +1383,11 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _buildWizardStep(1, "SETUP DETAILS", CreatorStep.setup),
+          Flexible(child: _buildWizardStep(1, "SETUP DETAILS", CreatorStep.setup)),
           _buildWizardConnector(),
-          _buildWizardStep(2, "RECORD MOVES", CreatorStep.recording),
+          Flexible(child: _buildWizardStep(2, "RECORD MOVES", CreatorStep.recording)),
           _buildWizardConnector(),
-          _buildWizardStep(3, "PREVIEW & SAVE", CreatorStep.review),
+          Flexible(child: _buildWizardStep(3, "PREVIEW & SAVE", CreatorStep.review)),
         ],
       ),
     );
@@ -1346,9 +1406,46 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
 
     return InkWell(
       onTap: () {
-        if (_getSetupValidationError() == null) {
+        if (step == _step) return;
+        if (step == CreatorStep.setup) {
           setState(() {
-            _step = step;
+            if (_initialFen.isNotEmpty) {
+              _board.grid = FenConverter.fromFen(_initialFen);
+            }
+            _selectedPosition = null;
+            _validMoves = [];
+            _step = CreatorStep.setup;
+          });
+          return;
+        }
+        if (_getSetupValidationError() != null) return;
+        if (_step == CreatorStep.setup && _formKey.currentState != null && !_formKey.currentState!.validate()) {
+          return;
+        }
+        if (step == CreatorStep.recording) {
+          if (_initialFen.isEmpty || _step == CreatorStep.setup) {
+            _startRecording();
+          } else {
+            _resetRecording();
+          }
+          return;
+        }
+        if (step == CreatorStep.review) {
+          final activeMoves = _mainSolutionMoves.isNotEmpty ? _mainSolutionMoves : _recordedMoves;
+          if (activeMoves.isEmpty) {
+            ScaffoldMessenger.of(context).clearSnackBars();
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text("Please record solution moves first."), backgroundColor: Colors.redAccent),
+            );
+            return;
+          }
+          setState(() {
+            if (_initialFen.isEmpty || _step == CreatorStep.setup) {
+              _initialFen = FenConverter.toFen(_board.grid, _startTurn);
+            }
+            _reviewMoveIndex = 0;
+            _step = CreatorStep.review;
+            _updateReviewBoard();
           });
         }
       },
@@ -1356,6 +1453,7 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
               width: 28,
@@ -1379,13 +1477,16 @@ class _AdminPuzzleCreatorState extends State<AdminPuzzleCreator> {
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: GoogleFonts.cinzel(
-                color: isActive ? Colors.white : Colors.white54,
-                fontSize: 12,
-                fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
-                letterSpacing: 1.0,
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.cinzel(
+                  color: isActive ? Colors.white : Colors.white54,
+                  fontSize: 12,
+                  fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
+                  letterSpacing: 1.0,
+                ),
               ),
             ),
           ],

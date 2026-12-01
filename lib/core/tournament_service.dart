@@ -139,7 +139,7 @@ class TournamentService {
         try {
           // Double check status before pairing
           final currentT = await _db.child('tournaments').child(t.id).get();
-          if (currentT.exists && (currentT.value as Map)['status'] == 'enrolling') {
+          if (currentT.exists && _firebaseToMap(currentT.value)['status'] == 'enrolling') {
             await pairNextRound(t.id, 0);
           }
         } catch (e) {
@@ -494,7 +494,7 @@ class TournamentService {
         return Transaction.success(nowMs);
       }
       // Self-healing: if lock was acquired more than 15s ago, assume the client crashed and reclaim it
-      final lockTime = currentLock as int;
+      final lockTime = (currentLock as num).toInt();
       if (nowMs - lockTime > 15000) {
         return Transaction.success(nowMs);
       }
@@ -868,6 +868,10 @@ class TournamentService {
                 whiteScore = 0.0;
                 blackScore = 1.0;
                 method = freshData['gameMethod']?.toString() ?? 'unknown';
+              } else if (freshStatus == 'draw') {
+                whiteScore = 0.5;
+                blackScore = 0.5;
+                method = freshData['gameMethod']?.toString() ?? 'draw';
               }
             }
           }

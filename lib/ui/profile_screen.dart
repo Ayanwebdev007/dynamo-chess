@@ -54,13 +54,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final uid = widget.targetUserId ?? user?.uid;
     
     if (uid == null) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
       return;
     }
 
     try {
       final stats = await _onlineService.getUserStats(uid);
       final history = await _onlineService.getGameHistory(uid, limit: 100);
+      if (!mounted) return;
       
       setState(() {
         _stats = stats;
@@ -69,7 +70,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
     } catch (e) {
       print('Error loading profile: $e');
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -520,13 +521,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildExecutiveHistoryRow(Map<String, dynamic> game, {required bool isLast}) {
-    final result = game['result'] as String;
-    final opponent = game['opponent'] as String;
-    final timestamp = game['finishedAt'] as int;
-    final method = game['method'] as String;
+    final result = (game['result'] ?? 'draw').toString();
+    final opponent = (game['opponent'] ?? 'Unknown').toString();
+    final timestamp = (game['finishedAt'] as num?)?.toInt() ?? 0;
+    final method = (game['method'] ?? 'unknown').toString();
     
     final resultColor = result == 'win' ? const Color(0xFFD4AF37) : (result == 'loss' ? const Color(0xFFDC143C) : Colors.white54);
-    final resultText = result.toUpperCase().substring(0, 1);
+    final resultText = result.isNotEmpty ? result.toUpperCase().substring(0, 1) : '?';
 
     return InkWell(
       onTap: () => _showGameDetailsDialog(game),
@@ -859,7 +860,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _showDeleteAccountDialog() async {
     await showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1E3A20),
         title: Text('Delete Account', style: GoogleFonts.cinzel(color: Colors.red)),
         content: Text(
@@ -868,20 +869,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
           ),
           ElevatedButton(
             onPressed: () async {
               try {
                 await FirebaseAuth.instance.currentUser?.delete();
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
                 if (mounted) {
-                  Navigator.pop(context);
                   Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
                 }
               } catch (e) {
+                if (dialogContext.mounted) {
+                  Navigator.pop(dialogContext);
+                }
                 if (mounted) {
-                  Navigator.pop(context);
                   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error deleting account: $e')));
                 }
               }

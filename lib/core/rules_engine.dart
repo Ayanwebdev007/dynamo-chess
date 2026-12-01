@@ -282,8 +282,13 @@ class RulesEngine {
       for (int x = 0; x < 10; x++) {
         final p = board.getPiece(Position(x, y));
         if (p != null && p.color == opponentColor) {
-          // Use getValidMoves without castling check to avoid recursion
-          if (getValidMoves(Position(x, y), board).contains(pos)) return true;
+          if (p.type == PieceType.pawn) {
+            final dy = (p.color == PlayerColor.white) ? -1 : 1;
+            if ((x - pos.x).abs() == 1 && y + dy == pos.y) return true;
+          } else {
+            // Use getValidMoves without castling check to avoid recursion
+            if (getValidMoves(Position(x, y), board).contains(pos)) return true;
+          }
         }
       }
     }

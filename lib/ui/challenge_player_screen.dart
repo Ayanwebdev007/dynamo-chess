@@ -20,6 +20,12 @@ class _ChallengePlayerScreenState extends State<ChallengePlayerScreen> {
   bool _isSending = false;
   int _selectedTimeControl = 180; // Default: 3 min (Blitz)
   String? _errorMessage;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    super.dispose();
+  }
   
   Future<void> _searchUser() async {
     setState(() {
@@ -35,6 +41,7 @@ class _ChallengePlayerScreenState extends State<ChallengePlayerScreen> {
       }
       
       final user = await _onlineService.findUserByUsername(username);
+      if (!mounted) return;
       
       setState(() {
         if (user == null) {
@@ -45,6 +52,7 @@ class _ChallengePlayerScreenState extends State<ChallengePlayerScreen> {
         _isSearching = false;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString();
         _isSearching = false;
@@ -87,15 +95,14 @@ class _ChallengePlayerScreenState extends State<ChallengePlayerScreen> {
         );
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isSending = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: ${e.toString()}'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Error: ${e.toString()}'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
     }
   }
   
@@ -251,7 +258,9 @@ class _ChallengePlayerScreenState extends State<ChallengePlayerScreen> {
                                     radius: 30,
                                     backgroundColor: const Color(0xFFD4AF37),
                                     child: Text(
-                                      _foundUser!['displayName'][0].toUpperCase(),
+                                      ((_foundUser!['displayName']?.toString().trim() ?? '').isNotEmpty)
+                                          ? _foundUser!['displayName'].toString().trim()[0].toUpperCase()
+                                          : 'U',
                                       style: GoogleFonts.cinzel(
                                         color: Colors.black,
                                         fontSize: 24,

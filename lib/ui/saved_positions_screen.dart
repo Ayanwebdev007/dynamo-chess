@@ -28,6 +28,7 @@ class _SavedPositionsScreenState extends State<SavedPositionsScreen> {
   }
 
   Future<void> _loadPositions() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     final data = await _service.getSavedPositions();
     if (mounted) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -47,6 +48,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Map<dynamic, dynamic>? _selectedUser;
   List<Map<String, dynamic>> _userGameHistory = [];
   bool _isFetchingUserHistory = false;
+
+  // Subscriptions
+  StreamSubscription<DatabaseEvent>? _usersSub;
+  StreamSubscription<DatabaseEvent>? _gamesSub;
+  StreamSubscription<DatabaseEvent>? _gameHistorySub;
 
   // Search
   final TextEditingController _searchController = TextEditingController();
@@ -104,11 +110,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   void dispose() {
+    _usersSub?.cancel();
+    _gamesSub?.cancel();
+    _gameHistorySub?.cancel();
     _searchController.dispose();
     _msgTitleController.dispose();
     _msgBodyController.dispose();
     _msgImageUrlController.dispose();
     super.dispose();
+  }
+
+  int _toInt(dynamic value, [int fallback = 0]) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
+  String _initialLetter(dynamic name) {
+    final text = name?.toString().trim() ?? '';
+    return text.isNotEmpty ? text.substring(0, 1).toUpperCase() : 'U';
   }
 
   Future<void> _checkLoginStatus() async {
@@ -150,10 +170,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final Map<String, Map<String, dynamic>> uniqueGames = {};
 
       playersHistoryMap.forEach((playerId, playerGamesValue) {
-        if (playerGamesValue != null) {
-          final playerGamesMap = Map<dynamic, dynamic>.from(playerGamesValue as Map);
+        if (playerGamesValue is Map) {
+          final playerGamesMap = Map<dynamic, dynamic>.from(playerGamesValue);
           playerGamesMap.forEach((gameId, gameValue) {
-            final gameData = Map<dynamic, dynamic>.from(gameValue as Map);
+            if (gameValue is! Map) return;
+            final gameData = Map<dynamic, dynamic>.from(gameValue);
             final String gId = gameId.toString();
             
             final String ownerId = playerId.toString();
@@ -205,7 +226,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       });
 
       final List<Map<String, dynamic>> playedList = uniqueGames.values.toList();
-      playedList.sort((a, b) => ((b['finishedAt'] ?? 0) as int).compareTo((a['finishedAt'] ?? 0) as int));
+      playedList.sort((a, b) => _toInt(b['finishedAt']).compareTo(_toInt(a['finishedAt'])));
       
       if (mounted) {
         setState(() {
@@ -225,37 +246,45 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _fetchAdminData() async {
     final db = FirebaseDatabase.instance.ref();
+
+    await _usersSub?.cancel();
+    await _gamesSub?.cancel();
+    await _gameHistorySub?.cancel();
     
-    db.child('users').onValue.listen((event) {
-      if (event.snapshot.value != null) {
+    _usersSub = db.child('users').onValue.listen((event) {
+      if (event.snapshot.value is Map) {
         final usersMap = Map<dynamic, dynamic>.from(event.snapshot.value as Map);
         if (mounted) {
           setState(() {
             _totalUsers = usersMap.length;
-            _allUsers = usersMap.entries.map((e) => {
-              'uid': e.key, 
-              ...Map<dynamic, dynamic>.from(e.value)
-            }).toList();
+            _allUsers = usersMap.entries
+                .where((e) => e.value is Map)
+                .map((e) => {
+                      'uid': e.key,
+                      ...Map<dynamic, dynamic>.from(e.value as Map),
+                    })
+                .toList();
           });
           _parseGameHistory();
         }
       }
     });
 
-    db.child('games').onValue.listen((event) {
-      if (event.snapshot.value != null) {
+    _gamesSub = db.child('games').onValue.listen((event) {
+      if (event.snapshot.value is Map) {
         final gamesMap = Map<dynamic, dynamic>.from(event.snapshot.value as Map);
         final now = DateTime.now().millisecondsSinceEpoch;
         final twentyMinutes = 20 * 60 * 1000;
         
         final live = gamesMap.entries
             .where((e) {
+              if (e.value is! Map) return false;
               final data = Map<dynamic, dynamic>.from(e.value as Map);
               
               // AUTO-CLEANUP LOGIC:
               // If a game is 'waiting' and older than 20 minutes, mark it as 'aborted'
               if (data['status'] == 'waiting' && data['createdAt'] != null) {
-                final createdAt = (data['createdAt'] as num).toInt();
+                final createdAt = _toInt(data['createdAt']);
                 if (now - createdAt > twentyMinutes) {
                   db.child('games').child(e.key).update({'status': 'aborted'});
                   return false;
@@ -264,7 +293,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
               // If a tournament game is still 'playing' after 20 minutes, it's an orphan
               if (data['status'] == 'playing' && e.key.toString().startsWith('tm_') && data['createdAt'] != null) {
-                final createdAt = (data['createdAt'] as num).toInt();
+                final createdAt = _toInt(data['createdAt']);
                 if (now - createdAt > twentyMinutes) {
                   db.child('games').child(e.key).update({
                     'status': 'draw',
@@ -280,7 +309,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                      data['whitePlayerName'] != null && data['whitePlayerName'] != '' &&
                      data['blackPlayerName'] != null && data['blackPlayerName'] != '';
             })
-            .map((e) => {'id': e.key, ...Map<dynamic, dynamic>.from(e.value)})
+            .map((e) => {'id': e.key, ...Map<dynamic, dynamic>.from(e.value as Map)})
             .toList();
         
         if (mounted) {
@@ -294,7 +323,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
     });
 
-    db.child('gameHistory').onValue.listen((event) {
+    _gameHistorySub = db.child('gameHistory').onValue.listen((event) {
       if (mounted) {
         setState(() {
           _gameHistorySnapshot = event.snapshot;
@@ -583,7 +612,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     // Group games by date
     final Map<String, List<Map<String, dynamic>>> groupedGames = {};
     for (var game in _playedGames) {
-      final finishedAt = game['finishedAt'] as int? ?? 0;
+      final finishedAt = _toInt(game['finishedAt']);
       if (finishedAt == 0) continue;
       final date = DateTime.fromMillisecondsSinceEpoch(finishedAt);
       final dateStr = _formatGroupDate(date);
@@ -653,7 +682,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildPlayedGameTile(Map<String, dynamic> game) {
-    final finishedAt = game['finishedAt'] as int? ?? 0;
+    final finishedAt = _toInt(game['finishedAt']);
     final date = DateTime.fromMillisecondsSinceEpoch(finishedAt);
     final timeStr = "${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}";
 
@@ -825,13 +854,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           // Review button
           ElevatedButton(
             onPressed: () {
+              final reviewColor = myColor.toString();
               Navigator.push(
                 context,
                 MaterialPageRoute(
                   builder: (context) => GameReviewScreen(
                     gameData: game,
-                    opponentName: blackName,
-                    myColor: 'white',
+                    opponentName: reviewColor == 'white' ? blackName : whiteName,
+                    myColor: reviewColor,
                     whitePlayerName: whiteName,
                     blackPlayerName: blackName,
                   ),
@@ -868,7 +898,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         children: [
           CircleAvatar(
             backgroundColor: const Color(0xFFD4AF37).withOpacity(0.1),
-            child: Text(user['displayName']?.substring(0, 1).toUpperCase() ?? "U", 
+            child: Text(_initialLetter(user['displayName']), 
               style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 24),
@@ -915,11 +945,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     try {
       final snapshot = await db.child('gameHistory').child(user['uid']).get();
       
-      if (snapshot.exists && snapshot.value != null) {
+      if (snapshot.exists && snapshot.value is Map) {
         final historyMap = Map<dynamic, dynamic>.from(snapshot.value as Map);
-        final history = historyMap.entries.map((e) => Map<String, dynamic>.from(e.value as Map)).toList();
+        final history = historyMap.entries
+            .where((e) => e.value is Map)
+            .map((e) => Map<String, dynamic>.from(e.value as Map))
+            .toList();
         // Sort by date descending
-        history.sort((a, b) => ((b['finishedAt'] ?? 0) as int).compareTo((a['finishedAt'] ?? 0) as int));
+        history.sort((a, b) => _toInt(b['finishedAt']).compareTo(_toInt(a['finishedAt'])));
         
         if (mounted) {
           setState(() {
@@ -950,8 +983,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 onPressed: () => setState(() => _selectedUser = null),
               ),
               const SizedBox(width: 16),
-              Text("PLAYER FILE: ${user['displayName']?.toUpperCase()}", 
-                style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37), fontSize: 24, fontWeight: FontWeight.bold)),
+              Expanded(
+                child: Text(
+                  "PLAYER FILE: ${(user['displayName'] ?? 'UNKNOWN').toString().toUpperCase()}",
+                  style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37), fontSize: 24, fontWeight: FontWeight.bold),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 32),
@@ -975,7 +1013,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: CircleAvatar(
                           radius: 50,
                           backgroundColor: const Color(0xFFD4AF37).withOpacity(0.1),
-                          child: Text(user['displayName']?.substring(0, 1).toUpperCase() ?? "U", 
+                          child: Text(_initialLetter(user['displayName']), 
                             style: const TextStyle(color: Color(0xFFD4AF37), fontSize: 32, fontWeight: FontWeight.bold)),
                         ),
                       ),
@@ -1065,6 +1103,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             Expanded(child: Text("COLOR", style: _headerStyle())),
             Expanded(child: Text("RESULT", style: _headerStyle())),
             Expanded(flex: 2, child: Text("METHOD", style: _headerStyle())),
+            const SizedBox(width: 60),
           ],
         ),
         const SizedBox(height: 12),
@@ -1127,6 +1166,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  void _selectTab(AdminTab tab) {
+    setState(() {
+      _selectedUser = null;
+      _currentTab = tab;
+    });
+  }
+
   Widget _buildSidebar() {
     return Container(
       width: 280,
@@ -1144,15 +1190,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  _buildSidebarItem(Icons.dashboard_outlined, "Overview", _currentTab == AdminTab.overview, () => setState(() => _currentTab = AdminTab.overview)),
-                  _buildSidebarItem(Icons.people_outline, "Users", _currentTab == AdminTab.users, () => setState(() => _currentTab = AdminTab.users)),
-                  _buildSidebarItem(Icons.sports_esports_outlined, "Games", _currentTab == AdminTab.games, () => setState(() => _currentTab = AdminTab.games)),
-                  _buildSidebarItem(Icons.emoji_events_outlined, "Tournaments", _currentTab == AdminTab.tournaments, () => setState(() => _currentTab = AdminTab.tournaments)),
-                  _buildSidebarItem(Icons.storefront_outlined, "Store", _currentTab == AdminTab.store, () => setState(() => _currentTab = AdminTab.store)),
-                  _buildSidebarItem(Icons.receipt_long_outlined, "Orders", _currentTab == AdminTab.orders, () => setState(() => _currentTab = AdminTab.orders)),
-                  _buildSidebarItem(Icons.analytics_outlined, "Analytics", _currentTab == AdminTab.analytics, () => setState(() => _currentTab = AdminTab.analytics)),
-                  _buildSidebarItem(Icons.extension_outlined, "Puzzles", _currentTab == AdminTab.puzzles, () => setState(() => _currentTab = AdminTab.puzzles)),
-                  _buildSidebarItem(Icons.settings_outlined, "System Messaging", _currentTab == AdminTab.settings, () => setState(() => _currentTab = AdminTab.settings)),
+                  _buildSidebarItem(Icons.dashboard_outlined, "Overview", _currentTab == AdminTab.overview, () => _selectTab(AdminTab.overview)),
+                  _buildSidebarItem(Icons.people_outline, "Users", _currentTab == AdminTab.users, () => _selectTab(AdminTab.users)),
+                  _buildSidebarItem(Icons.sports_esports_outlined, "Games", _currentTab == AdminTab.games, () => _selectTab(AdminTab.games)),
+                  _buildSidebarItem(Icons.emoji_events_outlined, "Tournaments", _currentTab == AdminTab.tournaments, () => _selectTab(AdminTab.tournaments)),
+                  _buildSidebarItem(Icons.storefront_outlined, "Store", _currentTab == AdminTab.store, () => _selectTab(AdminTab.store)),
+                  _buildSidebarItem(Icons.receipt_long_outlined, "Orders", _currentTab == AdminTab.orders, () => _selectTab(AdminTab.orders)),
+                  _buildSidebarItem(Icons.analytics_outlined, "Analytics", _currentTab == AdminTab.analytics, () => _selectTab(AdminTab.analytics)),
+                  _buildSidebarItem(Icons.extension_outlined, "Puzzles", _currentTab == AdminTab.puzzles, () => _selectTab(AdminTab.puzzles)),
+                  _buildSidebarItem(Icons.settings_outlined, "System Messaging", _currentTab == AdminTab.settings, () => _selectTab(AdminTab.settings)),
                 ],
               ),
             ),
@@ -1225,7 +1271,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(label, style: GoogleFonts.montserrat(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.0)),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: GoogleFonts.montserrat(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.0),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Icon(icon, color: color.withOpacity(0.5), size: 16),
               ],
             ),
@@ -1300,16 +1353,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _showTerminateGameDialog(String roomId) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A1A),
         title: const Text("TERMINATE GAME?"),
         content: Text("Are you sure you want to force abort room $roomId? This will clear it from active matches."),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("CANCEL")),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text("CANCEL")),
           ElevatedButton(
             onPressed: () async {
-              await _onlineService.abortGame(roomId);
-              if (mounted) Navigator.pop(context);
+              try {
+                await _onlineService.abortGame(roomId);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Failed to terminate game: $e"), backgroundColor: Colors.redAccent),
+                  );
+                }
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             child: const Text("TERMINATE"),
@@ -1346,7 +1407,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           CircleAvatar(
             backgroundColor: const Color(0xFFD4AF37).withOpacity(0.1),
             radius: 18,
-            child: Text(user['displayName']?.substring(0, 1).toUpperCase() ?? "U", 
+            child: Text(_initialLetter(user['displayName']), 
               style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.bold)),
           ),
           const SizedBox(width: 16),
@@ -1444,12 +1505,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ],
           ),
           const SizedBox(height: 24),
-          Row(
+          Wrap(
+            spacing: 32,
+            runSpacing: 12,
             children: [
               _buildStatDetailRow("Participants", "${t.participants.length}"),
-              const SizedBox(width: 32),
               _buildStatDetailRow("Current Round", "${t.currentRound} / ${t.totalRounds}"),
-              const SizedBox(width: 32),
               _buildStatDetailRow("Prize Pool", "${t.prizePool} GOLD"),
             ],
           ),
@@ -1494,7 +1555,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _showCreateTournamentDialog() {
     final titleController = TextEditingController();
     final descController = TextEditingController();
-    final roundsController = TextEditingController(text: "3");
     final prizeController = TextEditingController(text: "1000");
     final timeController = TextEditingController(text: "180");
     final autoStartController = TextEditingController(text: "2");
@@ -1502,8 +1562,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
           backgroundColor: const Color(0xFF1A1A1A),
           title: Text("CREATE NEW TOURNAMENT", style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37))),
           content: SingleChildScrollView(
@@ -1552,7 +1612,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     InkWell(
                       onTap: () async {
                         final DateTime? pickedDate = await showDatePicker(
-                          context: context,
+                          context: dialogContext,
                           initialDate: selectedStartDateTime,
                           firstDate: DateTime.now().subtract(const Duration(days: 1)),
                           lastDate: DateTime.now().add(const Duration(days: 365)),
@@ -1571,9 +1631,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             );
                           },
                         );
-                        if (pickedDate != null) {
+                        if (pickedDate != null && dialogContext.mounted) {
                           final TimeOfDay? pickedTime = await showTimePicker(
-                            context: context,
+                            context: dialogContext,
                             initialTime: TimeOfDay.fromDateTime(selectedStartDateTime),
                             builder: (context, child) {
                               return Theme(
@@ -1589,7 +1649,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               );
                             },
                           );
-                          if (pickedTime != null) {
+                          if (pickedTime != null && dialogContext.mounted) {
                             setDialogState(() {
                               selectedStartDateTime = DateTime(
                                 pickedDate.year,
@@ -1631,15 +1691,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("CANCEL")),
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text("CANCEL")),
             ElevatedButton(
               onPressed: () async {
+                final title = titleController.text.trim();
+                if (title.isEmpty) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Tournament title is required.'), backgroundColor: Colors.redAccent),
+                    );
+                  }
+                  return;
+                }
                 try {
-                  final id = "T-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}";
+                  final id = "T-${DateTime.now().millisecondsSinceEpoch}";
                   await _tournamentService.createTournament(
                     id: id,
-                    title: titleController.text,
-                    description: descController.text,
+                    title: title,
+                    description: descController.text.trim(),
                     totalRounds: 0, // Will be auto-calculated on start
                     prizePool: int.tryParse(prizeController.text) ?? 1000,
                     timeLimitSeconds: int.tryParse(timeController.text) ?? 180,
@@ -1650,8 +1719,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Tournament Created Successfully')),
                     );
-                    Navigator.pop(context);
                   }
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
                 } catch (e) {
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1666,22 +1735,36 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      titleController.dispose();
+      descController.dispose();
+      prizeController.dispose();
+      timeController.dispose();
+      autoStartController.dispose();
+    });
   }
 
   void _showDeleteTournamentDialog(Tournament t) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A1A),
         title: const Text("DELETE TOURNAMENT?"),
         content: Text("Are you sure you want to permanently delete ${t.title}? This action cannot be undone."),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("CANCEL")),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text("CANCEL")),
           ElevatedButton(
             onPressed: () async {
-              await _tournamentService.deleteTournament(t.id);
-              if (mounted) Navigator.pop(context);
+              try {
+                await _tournamentService.deleteTournament(t.id);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Failed to delete tournament: $e'), backgroundColor: Colors.redAccent),
+                  );
+                }
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             child: const Text("DELETE"),
@@ -1756,7 +1839,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     };
     
     for (var u in _allUsers) {
-      final rating = (u['stats']?['rating'] ?? 1200) as int;
+      final rating = _toInt(u['stats']?['rating'], 1200);
       if (rating < 1000) ratingBuckets['< 1000'] = ratingBuckets['< 1000']! + 1;
       else if (rating < 1200) ratingBuckets['1000 - 1200'] = ratingBuckets['1000 - 1200']! + 1;
       else if (rating < 1400) ratingBuckets['1200 - 1400'] = ratingBuckets['1200 - 1400']! + 1;
@@ -1770,7 +1853,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     // 3. Leaderboard
     final sortedUsers = List<Map<dynamic, dynamic>>.from(_allUsers);
-    sortedUsers.sort((a, b) => ((b['stats']?['rating'] ?? 1200) as int).compareTo((a['stats']?['rating'] ?? 1200) as int));
+    sortedUsers.sort((a, b) => _toInt(b['stats']?['rating'], 1200).compareTo(_toInt(a['stats']?['rating'], 1200)));
     final topUsers = sortedUsers.take(5).toList();
 
     return SingleChildScrollView(
@@ -1930,7 +2013,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           CircleAvatar(
             backgroundColor: const Color(0xFFD4AF37).withOpacity(0.1),
             radius: 16,
-            child: Text(user['displayName']?.substring(0, 1).toUpperCase() ?? "U", 
+            child: Text(_initialLetter(user['displayName']), 
               style: const TextStyle(color: Color(0xFFD4AF37), fontWeight: FontWeight.bold, fontSize: 12)),
           ),
           const SizedBox(width: 16),
@@ -2045,22 +2128,34 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              dropdownColor: const Color(0xFF1E1E1E),
-                              value: _selectedMessagingUserUid,
-                              hint: const Text("Select a player...", style: TextStyle(color: Colors.white24)),
-                              isExpanded: true,
-                              style: const TextStyle(color: Colors.white),
-                              items: _allUsers.map((user) {
-                                return DropdownMenuItem<String>(
-                                  value: user['uid'].toString(),
-                                  child: Text("${user['displayName'] ?? 'Player'} (${user['email'] ?? 'No email'})"),
+                            child: Builder(
+                              builder: (context) {
+                                final seenUids = <String>{};
+                                final uniqueUsers = _allUsers.where((u) {
+                                  final uid = u['uid']?.toString() ?? '';
+                                  return uid.isNotEmpty && seenUids.add(uid);
+                                }).toList();
+                                final validSelectedUid = seenUids.contains(_selectedMessagingUserUid)
+                                    ? _selectedMessagingUserUid
+                                    : null;
+                                return DropdownButton<String>(
+                                  dropdownColor: const Color(0xFF1E1E1E),
+                                  value: validSelectedUid,
+                                  hint: const Text("Select a player...", style: TextStyle(color: Colors.white24)),
+                                  isExpanded: true,
+                                  style: const TextStyle(color: Colors.white),
+                                  items: uniqueUsers.map((user) {
+                                    return DropdownMenuItem<String>(
+                                      value: user['uid'].toString(),
+                                      child: Text("${user['displayName'] ?? 'Player'} (${user['email'] ?? 'No email'})"),
+                                    );
+                                  }).toList(),
+                                  onChanged: (val) {
+                                    setState(() {
+                                      _selectedMessagingUserUid = val;
+                                    });
+                                  },
                                 );
-                              }).toList(),
-                              onChanged: (val) {
-                                setState(() {
-                                  _selectedMessagingUserUid = val;
-                                });
                               },
                             ),
                           ),
@@ -2139,12 +2234,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Icon(icon, color: isSelected ? const Color(0xFFD4AF37) : Colors.white38, size: 18),
               const SizedBox(width: 10),
-              Text(
-                label,
-                style: GoogleFonts.montserrat(
-                  color: isSelected ? Colors.white : Colors.white60,
-                  fontSize: 12,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.montserrat(
+                    color: isSelected ? Colors.white : Colors.white60,
+                    fontSize: 12,
+                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                  ),
                 ),
               ),
             ],
@@ -2297,7 +2395,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     try {
       if (_messagingTarget == 'all') {
         // Broadcast notification
-        await _onlineService.sendGlobalBroadcast(body, "Admin", imageUrl: imageUrl);
+        final broadcastMessage = title.isNotEmpty ? "$title: $body" : body;
+        await _onlineService.sendGlobalBroadcast(broadcastMessage, "Admin", imageUrl: imageUrl);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Global announcement broadcast successfully!')),
@@ -2351,12 +2450,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   void _showFcmKeyConfigDialog() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     final currentKey = prefs.getString('fcm_service_account_json') ?? '';
     final keyController = TextEditingController(text: currentKey);
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
@@ -2397,7 +2497,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text("CANCEL"),
           ),
           if (currentKey.isNotEmpty)
@@ -2405,10 +2505,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               onPressed: () async {
                 await prefs.remove('fcm_service_account_json');
                 _checkCustomFcmKey();
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Custom FCM key cleared. Falling back to default bundle.')),
-                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Custom FCM key cleared. Falling back to default bundle.')),
+                  );
+                }
               },
               style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
               child: const Text("CLEAR KEY"),
@@ -2417,7 +2519,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             onPressed: () async {
               final jsonText = keyController.text.trim();
               if (jsonText.isEmpty) {
-                Navigator.pop(context);
+                Navigator.pop(dialogContext);
                 return;
               }
               // Basic validation check
@@ -2428,14 +2530,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 }
                 await prefs.setString('fcm_service_account_json', jsonText);
                 _checkCustomFcmKey();
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('FCM key configured successfully!')),
-                );
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('FCM key configured successfully!')),
+                  );
+                }
               } catch (e) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Invalid JSON Key: $e'), backgroundColor: Colors.redAccent),
-                );
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Invalid JSON Key: $e'), backgroundColor: Colors.redAccent),
+                  );
+                }
               }
             },
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD4AF37), foregroundColor: Colors.black),
@@ -2443,6 +2549,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() => keyController.dispose());
   }
 }

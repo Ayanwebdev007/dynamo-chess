@@ -35,6 +35,14 @@ class _AdminOrdersViewState extends State<AdminOrdersView> {
           StreamBuilder<List<StoreOrder>>(
             stream: _storeService.getOrders(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(40.0),
+                    child: Text("Failed to load orders: ${snapshot.error}", style: GoogleFonts.montserrat(color: Colors.redAccent)),
+                  ),
+                );
+              }
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator(color: Color(0xFFD4AF37)));
               }
@@ -115,22 +123,29 @@ class _AdminOrdersViewState extends State<AdminOrdersView> {
                                 child: Text(order.status.toUpperCase(), style: TextStyle(color: _getStatusColor(order.status), fontSize: 10, fontWeight: FontWeight.bold)),
                               ),
                               const SizedBox(height: 16),
-                              DropdownButton<String>(
-                                value: order.status,
-                                dropdownColor: const Color(0xFF1A1A1A),
-                                style: const TextStyle(color: Colors.white, fontSize: 12),
-                                underline: Container(height: 1, color: Colors.white24),
-                                icon: const Icon(Icons.arrow_drop_down, color: Colors.white54),
-                                items: const [
-                                  DropdownMenuItem(value: 'pending', child: Text('Pending')),
-                                  DropdownMenuItem(value: 'shipped', child: Text('Shipped')),
-                                  DropdownMenuItem(value: 'completed', child: Text('Completed')),
-                                  DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
-                                ],
-                                onChanged: (newStatus) {
-                                  if (newStatus != null) {
-                                    _storeService.updateOrderStatus(order.id, newStatus);
-                                  }
+                              Builder(
+                                builder: (context) {
+                                  const allowedStatuses = {'pending', 'shipped', 'completed', 'cancelled'};
+                                  final dropdownValue = allowedStatuses.contains(order.status) ? order.status : null;
+                                  return DropdownButton<String>(
+                                    value: dropdownValue,
+                                    hint: const Text('Set status', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                    dropdownColor: const Color(0xFF1A1A1A),
+                                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                                    underline: Container(height: 1, color: Colors.white24),
+                                    icon: const Icon(Icons.arrow_drop_down, color: Colors.white54),
+                                    items: const [
+                                      DropdownMenuItem(value: 'pending', child: Text('Pending')),
+                                      DropdownMenuItem(value: 'shipped', child: Text('Shipped')),
+                                      DropdownMenuItem(value: 'completed', child: Text('Completed')),
+                                      DropdownMenuItem(value: 'cancelled', child: Text('Cancelled')),
+                                    ],
+                                    onChanged: (newStatus) {
+                                      if (newStatus != null) {
+                                        _storeService.updateOrderStatus(order.id, newStatus);
+                                      }
+                                    },
+                                  );
                                 },
                               ),
                             ],

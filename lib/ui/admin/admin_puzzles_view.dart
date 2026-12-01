@@ -18,6 +18,17 @@ class _AdminPuzzlesViewState extends State<AdminPuzzlesView> {
     return StreamBuilder<List<Puzzle>>(
       stream: _puzzleService.streamPuzzles(),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32.0),
+              child: Text(
+                "Failed to load puzzles: ${snapshot.error}",
+                style: GoogleFonts.montserrat(color: Colors.redAccent),
+              ),
+            ),
+          );
+        }
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
             child: CircularProgressIndicator(color: Color(0xFFD4AF37)),
@@ -213,7 +224,7 @@ class _AdminPuzzlesViewState extends State<AdminPuzzlesView> {
   void _confirmDelete(Puzzle p) {
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -229,13 +240,21 @@ class _AdminPuzzlesViewState extends State<AdminPuzzlesView> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: const Text("CANCEL"),
           ),
           ElevatedButton(
             onPressed: () async {
-              await _puzzleService.deletePuzzle(p.id);
-              if (mounted) Navigator.pop(context);
+              try {
+                await _puzzleService.deletePuzzle(p.id);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              } catch (e) {
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("Failed to delete puzzle: $e"), backgroundColor: Colors.redAccent),
+                  );
+                }
+              }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             child: const Text("DELETE"),

@@ -21,6 +21,8 @@ class GameState {
   
   // Promotion state
   Position? pendingPromotionPos;
+  Function(String)? _pendingNotificationCallback;
+  void Function()? _pendingOnMoveMade;
   
   // Game Settings (Time Control)
   GameSettings currentSettings = GameSettings.blitz3; // Default
@@ -103,7 +105,8 @@ class GameState {
 
     // 50-Move Rule & Repetition Logic Updates
     bool isPawnMove = piece.type == PieceType.pawn;
-    bool isCapture = target != null;
+    bool isEnPassant = isPawnMove && start.x != end.x && target == null;
+    bool isCapture = target != null || isEnPassant;
     
     if (isPawnMove || isCapture) {
       fiftyMoveCounter = 0;
@@ -159,6 +162,8 @@ class GameState {
       if ((piece.color == PlayerColor.white && end.y == 0) ||
           (piece.color == PlayerColor.black && end.y == 9)) {
         pendingPromotionPos = end;
+        _pendingNotificationCallback = onNotification;
+        _pendingOnMoveMade = onMoveMade;
         onPromotionRequired(end);
         return; // Don't end turn yet
       }
@@ -173,8 +178,13 @@ class GameState {
     final color = board.getPiece(pendingPromotionPos!)?.color ?? turn;
     board.setPiece(pendingPromotionPos!, DynamoPiece(type: type, color: color));
     pendingPromotionPos = null;
+
+    final notify = _pendingNotificationCallback ?? (_) {};
+    final onMoveMade = _pendingOnMoveMade;
+    _pendingNotificationCallback = null;
+    _pendingOnMoveMade = null;
     
-    _finalizeMove((_) {}, onMoveMade: null);
+    _finalizeMove(notify, onMoveMade: onMoveMade);
   }
 
   void _handleSpecialMoves(Position start, Position end, DynamoPiece piece, PieceType? targetType) {
@@ -298,6 +308,7 @@ class GameState {
   }
 
   void decrementTime(Duration amount) {
+    if (status != GameStatus.playing) return;
     if (turn == PlayerColor.white) {
       whiteTime -= amount;
       if (whiteTime.isNegative) {

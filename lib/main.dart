@@ -139,6 +139,9 @@ class DynamoChessApp extends StatelessWidget {
           AdminTab tab = AdminTab.overview;
           if (name == '/admin/users') tab = AdminTab.users;
           if (name == '/admin/games') tab = AdminTab.games;
+          if (name == '/admin/tournaments') tab = AdminTab.tournaments;
+          if (name == '/admin/store') tab = AdminTab.store;
+          if (name == '/admin/orders') tab = AdminTab.orders;
           if (name == '/admin/analytics') tab = AdminTab.analytics;
           if (name == '/admin/puzzles') tab = AdminTab.puzzles;
           if (name == '/admin/settings') tab = AdminTab.settings;

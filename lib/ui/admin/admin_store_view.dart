@@ -22,83 +22,109 @@ class _AdminStoreViewState extends State<AdminStoreView> {
 
     showDialog(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF1A1A1A),
-          title: Text(product == null ? "ADD PRODUCT" : "EDIT PRODUCT", style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37))),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: "Product Name", labelStyle: TextStyle(color: Colors.white38)),
-                ),
-                TextField(
-                  controller: descCtrl,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: "Description", labelStyle: TextStyle(color: Colors.white38)),
-                  maxLines: 3,
-                ),
-                TextField(
-                  controller: priceCtrl,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: "Price", labelStyle: TextStyle(color: Colors.white38)),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                ),
-                TextField(
-                  controller: assetCtrl,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(labelText: "Asset Path (e.g. assets/store/item.png)", labelStyle: TextStyle(color: Colors.white38)),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    const Text("In Stock", style: TextStyle(color: Colors.white)),
-                    const Spacer(),
-                    Switch(
-                      value: inStock,
-                      activeColor: const Color(0xFFD4AF37),
-                      onChanged: (v) => setDialogState(() => inStock = v),
-                    ),
+      builder: (dialogContext) {
+        String? errorText;
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            backgroundColor: const Color(0xFF1A1A1A),
+            title: Text(product == null ? "ADD PRODUCT" : "EDIT PRODUCT", style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37))),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(labelText: "Product Name", labelStyle: TextStyle(color: Colors.white38)),
+                  ),
+                  TextField(
+                    controller: descCtrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(labelText: "Description", labelStyle: TextStyle(color: Colors.white38)),
+                    maxLines: 3,
+                  ),
+                  TextField(
+                    controller: priceCtrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(labelText: "Price", labelStyle: TextStyle(color: Colors.white38)),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  ),
+                  TextField(
+                    controller: assetCtrl,
+                    style: const TextStyle(color: Colors.white),
+                    decoration: const InputDecoration(labelText: "Asset Path (e.g. assets/store/item.png)", labelStyle: TextStyle(color: Colors.white38)),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Text("In Stock", style: TextStyle(color: Colors.white)),
+                      const Spacer(),
+                      Switch(
+                        value: inStock,
+                        activeColor: const Color(0xFFD4AF37),
+                        onChanged: (v) => setDialogState(() => inStock = v),
+                      ),
+                    ],
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(errorText!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("CANCEL", style: TextStyle(color: Colors.white54)),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final price = double.tryParse(priceCtrl.text) ?? 0.0;
-                final newProduct = Product(
-                  id: product?.id ?? '', // Service handles new ID for push
-                  name: nameCtrl.text,
-                  description: descCtrl.text,
-                  price: price,
-                  imageAsset: assetCtrl.text,
-                  inStock: inStock,
-                );
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text("CANCEL", style: TextStyle(color: Colors.white54)),
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  final name = nameCtrl.text.trim();
+                  final parsedPrice = double.tryParse(priceCtrl.text.trim());
+                  if (name.isEmpty) {
+                    setDialogState(() => errorText = "Product name is required.");
+                    return;
+                  }
+                  if (parsedPrice == null || parsedPrice < 0) {
+                    setDialogState(() => errorText = "Enter a valid non-negative price.");
+                    return;
+                  }
+                  final newProduct = Product(
+                    id: product?.id ?? '', // Service handles new ID for push
+                    name: name,
+                    description: descCtrl.text.trim(),
+                    price: parsedPrice,
+                    imageAsset: assetCtrl.text.trim(),
+                    inStock: inStock,
+                  );
 
-                if (product == null) {
-                  await _storeService.addProduct(newProduct);
-                } else {
-                  await _storeService.updateProduct(newProduct);
-                }
-                
-                if (mounted) Navigator.pop(context);
-              },
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD4AF37), foregroundColor: Colors.black),
-              child: const Text("SAVE"),
-            ),
-          ],
-        ),
-      ),
-    );
+                  try {
+                    if (product == null) {
+                      await _storeService.addProduct(newProduct);
+                    } else {
+                      await _storeService.updateProduct(newProduct);
+                    }
+                    if (dialogContext.mounted) Navigator.pop(dialogContext);
+                  } catch (e) {
+                    if (dialogContext.mounted) {
+                      setDialogState(() => errorText = "Failed to save: $e");
+                    }
+                  }
+                },
+                style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFD4AF37), foregroundColor: Colors.black),
+                child: const Text("SAVE"),
+              ),
+            ],
+          ),
+        );
+      },
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      descCtrl.dispose();
+      priceCtrl.dispose();
+      assetCtrl.dispose();
+    });
   }
 
   @override
@@ -129,6 +155,14 @@ class _AdminStoreViewState extends State<AdminStoreView> {
           StreamBuilder<List<Product>>(
             stream: _storeService.getProducts(),
             builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(40.0),
+                    child: Text("Failed to load products: ${snapshot.error}", style: GoogleFonts.montserrat(color: Colors.redAccent)),
+                  ),
+                );
+              }
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator(color: Color(0xFFD4AF37)));
               }
@@ -145,11 +179,11 @@ class _AdminStoreViewState extends State<AdminStoreView> {
               return GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 380,
                   crossAxisSpacing: 24,
                   mainAxisSpacing: 24,
-                  childAspectRatio: 0.75,
+                  childAspectRatio: 0.78,
                 ),
                 itemCount: products.length,
                 itemBuilder: (context, index) {

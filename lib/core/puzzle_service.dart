@@ -113,12 +113,22 @@ class PuzzleService {
 
   Stream<List<Puzzle>> streamPuzzles() {
     return _db.child('puzzles').onValue.map((event) {
-      if (event.snapshot.value == null) return [];
-      final data = Map<dynamic, dynamic>.from(event.snapshot.value as Map);
+      final raw = event.snapshot.value;
+      if (raw == null) return [];
       final list = <Puzzle>[];
-      data.forEach((key, value) {
-        list.add(Puzzle.fromJson(Map<dynamic, dynamic>.from(value as Map)));
-      });
+      if (raw is Map) {
+        raw.forEach((key, value) {
+          if (value is Map) {
+            list.add(Puzzle.fromJson(Map<dynamic, dynamic>.from(value)));
+          }
+        });
+      } else if (raw is List) {
+        for (final value in raw) {
+          if (value is Map) {
+            list.add(Puzzle.fromJson(Map<dynamic, dynamic>.from(value)));
+          }
+        }
+      }
       return list;
     });
   }

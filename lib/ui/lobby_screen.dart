@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ class LobbyScreen extends StatefulWidget {
 
 class _LobbyScreenState extends State<LobbyScreen> {
   late Stream<dynamic> _gameStream;
+  StreamSubscription<dynamic>? _gameSubscription;
 
   @override
   void initState() {
@@ -30,7 +32,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
     _gameStream = widget.onlineService.getGameStream(widget.roomId);
     
     // Listen for start
-    _gameStream.listen((event) {
+    _gameSubscription = _gameStream.listen((event) {
       if (event.snapshot.value == null) return;
       final data = event.snapshot.value as Map<dynamic, dynamic>;
       final status = data['status'];
@@ -56,6 +58,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
         }
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _gameSubscription?.cancel();
+    super.dispose();
   }
 
   @override

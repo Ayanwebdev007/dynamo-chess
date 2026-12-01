@@ -679,8 +679,14 @@ class _PuzzlePlayScreenState extends State<PuzzlePlayScreen> {
           ),
 
           SafeArea(
-            child: Column(
-              children: [
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: IntrinsicHeight(
+                      child: Column(
+                        children: [
                 // Custom Header Row
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
@@ -799,7 +805,12 @@ class _PuzzlePlayScreenState extends State<PuzzlePlayScreen> {
                 ),
 
                 const Spacer(flex: 2),
-              ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
 

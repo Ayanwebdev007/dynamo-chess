@@ -30,34 +30,36 @@ class _StoreScreenState extends State<StoreScreen> {
       builder: (context) => AlertDialog(
         backgroundColor: const Color(0xFF1A1A1A),
         title: Text("Order ${product.name}", style: GoogleFonts.cinzel(color: const Color(0xFFD4AF37))),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text("Price: ₹${product.price.toStringAsFixed(2)}", style: const TextStyle(color: Colors.white70, fontSize: 16)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: nameCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: "Full Name", labelStyle: TextStyle(color: Colors.white38)),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: phoneCtrl,
-              keyboardType: TextInputType.phone,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: "Phone Number", labelStyle: TextStyle(color: Colors.white38)),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: addressCtrl,
-              style: const TextStyle(color: Colors.white),
-              decoration: const InputDecoration(labelText: "Shipping Address", labelStyle: TextStyle(color: Colors.white38)),
-              maxLines: 3,
-            ),
-            const SizedBox(height: 8),
-            const Text("We will process your order and contact you for payment details.", style: TextStyle(color: Colors.white54, fontSize: 10)),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text("Price: ₹${product.price.toStringAsFixed(2)}", style: const TextStyle(color: Colors.white70, fontSize: 16)),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameCtrl,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: "Full Name", labelStyle: TextStyle(color: Colors.white38)),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: phoneCtrl,
+                keyboardType: TextInputType.phone,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: "Phone Number", labelStyle: TextStyle(color: Colors.white38)),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: addressCtrl,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: "Shipping Address", labelStyle: TextStyle(color: Colors.white38)),
+                maxLines: 3,
+              ),
+              const SizedBox(height: 8),
+              const Text("We will process your order and contact you for payment details.", style: TextStyle(color: Colors.white54, fontSize: 10)),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text("CANCEL", style: TextStyle(color: Colors.white54))),

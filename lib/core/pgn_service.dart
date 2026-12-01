@@ -204,8 +204,10 @@ class PgnService {
   /// Generates a list of disambiguated move notation strings for a move history
   static List<String> getFormattedMovesList(List<MoveRecord> history, {String? initialFen}) {
     final simBoard = DynamoBoard();
+    PlayerColor startTurn = PlayerColor.white;
     if (initialFen != null && initialFen.isNotEmpty) {
       simBoard.grid = FenConverter.fromFen(initialFen);
+      startTurn = FenConverter.getTurn(initialFen);
     } else {
       simBoard.initializeBoard();
     }
@@ -214,7 +216,9 @@ class PgnService {
     MoveRecord? lastMove;
     for (int i = 0; i < history.length; i++) {
       final move = history[i];
-      final color = (i % 2 == 0) ? PlayerColor.white : PlayerColor.black;
+      final color = (i % 2 == 0)
+          ? startTurn
+          : (startTurn == PlayerColor.white ? PlayerColor.black : PlayerColor.white);
       final moveStr = formatMoveWithDisambiguation(
         move: move,
         boardBeforeMove: simBoard,

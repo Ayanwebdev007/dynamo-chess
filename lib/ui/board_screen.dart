@@ -235,7 +235,7 @@ class _BoardScreenState extends State<BoardScreen> {
     debugPrint('🤖 AI: Checking if I should move... Status: ${_gameState.status}');
     if (!mounted || _gameState.status != GameStatus.playing) return;
     
-    final aiColor = widget.isWhite ? PlayerColor.black : PlayerColor.white;
+    final aiColor = _amIWhite ? PlayerColor.black : PlayerColor.white;
     debugPrint('🤖 AI: My Color: $aiColor, Current Turn: ${_gameState.turn}');
     if (_gameState.turn != aiColor) return;
 
@@ -311,6 +311,7 @@ class _BoardScreenState extends State<BoardScreen> {
 
   void _setupOnlineGame() {
     _gameSubscription = widget.onlineService!.getGameStream(widget.onlineRoomId!).listen((event) {
+      if (!mounted) return;
       if (event.snapshot.value == null) return;
       final data = event.snapshot.value as Map<dynamic, dynamic>;
       final status = data['status'];
@@ -398,7 +399,7 @@ class _BoardScreenState extends State<BoardScreen> {
         });
         
         // Record if not already recorded (check if winnerId exists in game data)
-        if (!widget.isSpectator && (data['winnerId'] == null || data['winnerId'] == '')) {
+        if (!widget.isSpectator && !_hasRecordedResult && (data['winnerId'] == null || data['winnerId'] == '')) {
           setState(() => _hasRecordedResult = true);
           widget.onlineService!.recordGameResult(
             widget.onlineRoomId!, 
@@ -425,7 +426,7 @@ class _BoardScreenState extends State<BoardScreen> {
         });
         
         // Record if not already recorded
-        if (!widget.isSpectator && (data['winnerId'] == null || data['winnerId'] == '')) {
+        if (!widget.isSpectator && !_hasRecordedResult && (data['winnerId'] == null || data['winnerId'] == '')) {
           setState(() => _hasRecordedResult = true);
           widget.onlineService!.recordGameResult(
             widget.onlineRoomId!, 
@@ -451,7 +452,7 @@ class _BoardScreenState extends State<BoardScreen> {
         });
         
         // Record draw
-        if (!widget.isSpectator && data['winnerId'] == null) {  // Draws have no winnerId
+        if (!widget.isSpectator && !_hasRecordedResult && data['winnerId'] == null) {  // Draws have no winnerId
           setState(() => _hasRecordedResult = true);
           widget.onlineService!.recordGameResult(
             widget.onlineRoomId!, 
@@ -539,7 +540,7 @@ class _BoardScreenState extends State<BoardScreen> {
             if (fWhiteTime != null) {
               final newWhiteTime = Duration(seconds: fWhiteTime.toInt());
               // Sync White clock if we are NOT White, or if White just moved (turn changed to Black)
-              if (!widget.isWhite || currentFirebaseTurn == PlayerColor.black) {
+              if (!_amIWhite || currentFirebaseTurn == PlayerColor.black) {
                 _gameState.whiteTime = newWhiteTime;
               }
             }
@@ -547,7 +548,7 @@ class _BoardScreenState extends State<BoardScreen> {
             if (fBlackTime != null) {
               final newBlackTime = Duration(seconds: fBlackTime.toInt());
               // Sync Black clock if we are NOT Black, or if Black just moved (turn changed to White)
-              if (widget.isWhite || currentFirebaseTurn == PlayerColor.white) {
+              if (_amIWhite || currentFirebaseTurn == PlayerColor.white) {
                 _gameState.blackTime = newBlackTime;
               }
             }
@@ -741,7 +742,7 @@ class _BoardScreenState extends State<BoardScreen> {
   void _showPromotionDialog(Position pos) {
     // If it's the AI's turn, auto-promote to Queen
     bool shouldAutoPromote = 
-        (widget.isVsComputer && _gameState.turn != (widget.isWhite ? PlayerColor.white : PlayerColor.black));
+        (widget.isVsComputer && _gameState.turn != (_amIWhite ? PlayerColor.white : PlayerColor.black));
 
     if (shouldAutoPromote) {
       _gameState.finalizePromotion(PieceType.queen);
@@ -920,8 +921,8 @@ class _BoardScreenState extends State<BoardScreen> {
                                       final y = (details.localPosition.dy / squareSize).floor();
                                       print("SQUARE: ($x, $y)");
                                       _onSquareTapped(Position(
-                                        !widget.isWhite ? 9 - x : x,
-                                        !widget.isWhite ? 9 - y : y,
+                                        !_amIWhite ? 9 - x : x,
+                                        !_amIWhite ? 9 - y : y,
                                       ));
                                     },
                                     child: Container(
@@ -953,7 +954,7 @@ class _BoardScreenState extends State<BoardScreen> {
                                                 checkPos: RulesEngine.isCheck(_gameState.turn, _gameState.board) 
                                                    ? _findKing(_gameState.turn) 
                                                    : null,
-                                                isWhite: widget.isWhite,
+                                                isWhite: _amIWhite,
                                                 theme: _settings.boardTheme,
                                               ),
                                             ),
@@ -973,7 +974,7 @@ class _BoardScreenState extends State<BoardScreen> {
                                               painter: BoardForegroundPainter(
                                                 board: _gameState.board,
                                                 validMoves: _settings.showLegalMoves ? _gameState.validMoves : [],
-                                                isWhite: widget.isWhite,
+                                                isWhite: _amIWhite,
                                               ),
                                             ),
                                           ),
@@ -1117,7 +1118,7 @@ class _BoardScreenState extends State<BoardScreen> {
   }
 
   Widget _buildDesktopLayout(BoxConstraints constraints) {
-    final bool amIWhite = widget.isWhite;
+    final bool amIWhite = _amIWhite;
     final PlayerColor topColor = amIWhite ? PlayerColor.black : PlayerColor.white;
     final PlayerColor bottomColor = amIWhite ? PlayerColor.white : PlayerColor.black;
     final Duration topTime = topColor == PlayerColor.white ? _gameState.whiteTime : _gameState.blackTime;
@@ -1129,9 +1130,9 @@ class _BoardScreenState extends State<BoardScreen> {
 
     // Calculate board size based on available height mostly, but also width
     final double sidebarWidth = 350;
-    final double availableWidth = constraints.maxWidth - sidebarWidth - 64; // Padding
-    final double availableHeight = constraints.maxHeight - 100; // Padding for header/footer
-    final double boardSize = (availableWidth < availableHeight ? availableWidth : availableHeight).clamp(400, 800);
+    final double availableWidth = (constraints.maxWidth - sidebarWidth - 64).clamp(240.0, 800.0); // Padding
+    final double availableHeight = (constraints.maxHeight - 130).clamp(240.0, 800.0); // Padding for header/footer
+    final double boardSize = (availableWidth < availableHeight ? availableWidth : availableHeight).clamp(240.0, 800.0);
 
     return Row(
       children: [
@@ -1244,8 +1245,8 @@ class _BoardScreenState extends State<BoardScreen> {
         final x = (details.localPosition.dx / squareSize).floor();
         final y = (details.localPosition.dy / squareSize).floor();
         _onSquareTapped(Position(
-          !widget.isWhite ? 9 - x : x,
-          !widget.isWhite ? 9 - y : y,
+          !_amIWhite ? 9 - x : x,
+          !_amIWhite ? 9 - y : y,
         ));
       },
       child: Stack(
@@ -1271,7 +1272,7 @@ class _BoardScreenState extends State<BoardScreen> {
                 checkPos: RulesEngine.isCheck(_gameState.turn, _gameState.board) 
                    ? _findKing(_gameState.turn) 
                    : null,
-                isWhite: widget.isWhite,
+                isWhite: _amIWhite,
                 theme: _settings.boardTheme,
               ),
             ),
@@ -1291,7 +1292,7 @@ class _BoardScreenState extends State<BoardScreen> {
               painter: BoardForegroundPainter(
                 board: _gameState.board,
                 validMoves: _settings.showLegalMoves ? _gameState.validMoves : [],
-                isWhite: widget.isWhite,
+                isWhite: _amIWhite,
               ),
             ),
           ),
@@ -1810,7 +1811,7 @@ class _BoardScreenState extends State<BoardScreen> {
                    (_gameState.gameResult.contains('time') ? 'timeout' : 'checkmate');
 
     final opponentName = widget.isVsComputer ? "Dynamo AI" : "Local Player";
-    final myColor = widget.isWhite ? PlayerColor.white : PlayerColor.black;
+    final myColor = _amIWhite ? PlayerColor.white : PlayerColor.black;
 
     widget.onlineService?.recordOfflineGame(result, method, opponentName, myColor);
     _hasRecordedResult = true;
@@ -1926,7 +1927,7 @@ class _BoardScreenState extends State<BoardScreen> {
     setState(() {
       final myColor = widget.onlineRoomId == null 
            ? _gameState.turn // Local: Resign current turn's player? Or user chooses? Using turn for simplicity
-           : (widget.isWhite ? PlayerColor.white : PlayerColor.black);
+           : (_amIWhite ? PlayerColor.white : PlayerColor.black);
 
       _gameState.resign(myColor);
       
@@ -2070,7 +2071,7 @@ class _BoardScreenState extends State<BoardScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E1E),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -2107,14 +2108,16 @@ class _BoardScreenState extends State<BoardScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(dialogContext),
             child: Text('CANCEL', style: GoogleFonts.montserrat(color: Colors.white54)),
           ),
           ElevatedButton(
             onPressed: () async {
               await PositionStorageService().savePosition(titleController.text, fen);
-              if (context.mounted) {
-                Navigator.pop(context);
+              if (dialogContext.mounted) {
+                Navigator.pop(dialogContext);
+              }
+              if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text('Position saved successfully!', style: GoogleFonts.montserrat()),
@@ -2132,14 +2135,14 @@ class _BoardScreenState extends State<BoardScreen> {
           ),
         ],
       ),
-    );
+    ).whenComplete(() => titleController.dispose());
   }
   
   Widget _buildBoardBackground(double squareSize, {String theme = 'classic', bool showCoords = true}) {
     final colors = _getThemeColors(theme);
     final lightColor = colors['light']!;
     final darkColor = colors['dark']!;
-    final bool amIWhite = widget.isWhite;
+    final bool amIWhite = _amIWhite;
 
     return Container(
       width: squareSize * 10,
@@ -2297,6 +2300,7 @@ class _BoardScreenState extends State<BoardScreen> {
 
   @override
   void dispose() {
+    _moveScrollController.dispose();
     _timer?.cancel();
     _invitationTimeoutTimer?.cancel();
     _gameSubscription?.cancel();

@@ -17,6 +17,14 @@ class _SignUpScreenState extends State<SignUpScreen> {
   bool _isLoading = false;
   String? _errorMessage;
 
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
   Future<void> _signup() async {
     final email = _emailController.text.trim();
     if (_usernameController.text.trim().isEmpty) {
