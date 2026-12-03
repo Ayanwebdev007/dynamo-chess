@@ -11,10 +11,7 @@ class DefaultFirebaseOptions {
       case TargetPlatform.android:
         return android;
       case TargetPlatform.iOS:
-        throw UnsupportedError(
-          'DefaultFirebaseOptions have not been configured for ios - '
-          'you can reconfigure this by running the FlutterFire CLI again.',
-        );
+        return ios;
       case TargetPlatform.macOS:
         throw UnsupportedError(
           'DefaultFirebaseOptions have not been configured for macos - '
@@ -57,11 +54,13 @@ class DefaultFirebaseOptions {
   );
   
   static const FirebaseOptions ios = FirebaseOptions(
-    apiKey: 'AIzaSyDzYCRfug8djoR9rB9oo2gTT1cNz90hOP0',
-    appId: '1:113235320266:ios:dummy',
+    apiKey: 'AIzaSyAT_cYE9YTq-TYMA_HIizOJYSD-r9Hzzqg',
+    appId: '1:113235320266:ios:3bb1b913e8d129ae648333',
     messagingSenderId: '113235320266',
     projectId: 'dynamo-chess-6ad12',
     storageBucket: 'dynamo-chess-6ad12.firebasestorage.app',
-     databaseURL: 'https://dynamo-chess-6ad12-default-rtdb.asia-southeast1.firebasedatabase.app',
+    databaseURL: 'https://dynamo-chess-6ad12-default-rtdb.asia-southeast1.firebasedatabase.app',
+    iosClientId: '113235320266-vs1g3toi8b4era6838ueeuld4dv58n0p.apps.googleusercontent.com',
+    iosBundleId: 'in.advancedchess',
   );
 }
